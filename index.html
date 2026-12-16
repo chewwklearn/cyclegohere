@@ -477,21 +477,29 @@ function classify(tags) {   // how bike-friendly a stretch of the route is
   if (/^(residential|service|living_street|unclassified|track)$/.test(hw)) return 'quiet';
   return 'road';
 }
+// the free route server turns requests away when it's busy ("thread-priority-watchdog"), so send at most two
+// at a time, and try again after a pause when it's busy; other errors (no route between the points) are final
+let routeBusy = 0; const routeQueue = [];
+async function routeFetch(url) {
+  if (routeBusy >= 2) await new Promise(r => routeQueue.push(r));
+  routeBusy++;
+  try {
+    for (let attempt = 0; ; attempt++) {
+      let res, body = '';
+      try { res = await fetch(url); } catch (e) { if (attempt >= 3) throw e; }
+      if (res && res.ok) return await res.json();
+      if (res) body = await res.text();
+      const busy = !res || res.status >= 500 || /watchdog|busy|timeout|too many/i.test(body);
+      if (!busy || attempt >= 3) throw new Error(`route server answered ${res ? res.status : 'nothing'}`);
+      await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
+    }
+  } finally { routeBusy--; const next = routeQueue.shift(); if (next) next(); }
+}
 async function getLeg(points) {   // a cycling route through [[lat, lon], ...]
   const key = points.map(([a, b]) => `${a.toFixed(5)},${b.toFixed(5)}`).join('>');
   if (routeCache.has(key)) return routeCache.get(key);
   const url = `https://brouter.de/brouter?lonlats=${points.map(([a, b]) => `${b.toFixed(6)},${a.toFixed(6)}`).join('|')}&profile=safety&alternativeidx=0&format=geojson`;
-  let data;
-  for (let attempt = 0; ; attempt++) {   // the free route server sometimes hiccups: try once more after a pause
-    try {
-      const res = await fetch(url);
-      if (!res.ok) throw Object.assign(new Error(`route server answered ${res.status}`), { status: res.status });
-      data = await res.json(); break;
-    } catch (e) {   // 4xx: no route between these points, so trying again won't help
-      if (attempt >= 1 || (e.status >= 400 && e.status < 500)) throw e;
-      await new Promise(r => setTimeout(r, 1500));
-    }
-  }
+  const data = await routeFetch(url);
   const f = data.features[0], props = f.properties, coords = f.geometry.coordinates;
   // messages: one row per stretch, ending at (lon, lat) in millionths of a degree, with its length and OSM tags
   const rows = (props.messages || []).slice(1).map(m => ({ lon: +m[0] / 1e6, lat: +m[1] / 1e6, d: +m[3], cls: classify(m[9] || '') }));
