@@ -9,7 +9,7 @@ A sister of [Lunch go here?](https://chewwklearn.github.io/lunchgohere/).
 ## How it works
 
 1. **Starting point:** enter your current location (a postal code, address or place, e.g. `238801` or `Bishan Park`) and press **Enter**, or press **Use my location**.
-2. **How far do you want to ride?** 3, 5, 8, 10, 15, 20 or 30 km, as a **🔁 loop** (out to the place, then back a different way, so the whole loop is about that distance) or **➡️ one way**.
+2. **How far do you want to ride?** 3, 5, 8, 10, 15, 20 or 30 km, as a **🔁 round trip** or **➡️ one way**. For a round trip it also looks for a different way back through another park; it suggests one only if it rides as well as the way there (as much on cycling paths, no more main roads) and keeps the ride about the distance you chose. Otherwise you ride back the same way.
 3. **Ride to:** any mix of
    - 🌳 **Parks & gardens** (parks at least 300 m across, from OpenStreetMap)
    - 🌿 **Nature parks & reserves**
@@ -27,7 +27,7 @@ Routes come from [BRouter](https://brouter.de/) with its **safety** profile, whi
 - 🟨 **Quiet roads** (estate roads, service roads)
 - 🟥 **Main roads**
 
-with the share of each, the distance and an estimated time at an easy 15 km/h. **Download GPX** gets the whole ride (including the different way back for a loop) for Strava, Komoot, Garmin and other apps, and **Google Maps** opens cycling directions.
+with the share of each, the distance and an estimated time at an easy 15 km/h. **Download GPX** gets the whole ride (including the way back for a round trip) for Strava, Komoot, Garmin and other apps, and **Google Maps** opens cycling directions.
 
 **📡 Track my ride** shows where you are on the map as you cycle (a blue dot, with the trail you've ridden). It tells you whether you're **✅ on the route** and how far is left, or **⚠️ off the route** and by how much, and when you reach the place and finish the ride. It keeps the screen on while tracking, where the browser allows it. Keep the page open: browsers stop sharing your location when the page is in the background. Your position stays in your browser.
 

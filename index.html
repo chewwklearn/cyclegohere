@@ -314,8 +314,8 @@ function metres(aLat, aLon, bLat, bLon) {
 const fmtKm = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
 const rideMins = m => Math.max(1, Math.round(m / 1000 / SPEED_KMH * 60));
 const fmtMins = n => n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ' ' + (n % 60) + ' min' : ''}`;
-// how far the place should be, by bike: a loop goes out about 40% of the way, and comes back a different, longer way
-const oneWayM = () => st.f.km * 1000 * (st.f.trip === 'round' ? 0.4 : 1);
+// how far the place should be, by bike: for a round trip a bit under half, since a different way back may be longer
+const oneWayM = () => st.f.km * 1000 * (st.f.trip === 'round' ? 0.45 : 1);
 // paths wind, so a place should be closer in a straight line than the ride: about 45-100% of it.
 // The route is then checked, and a place much nearer or further by bike is swapped for another.
 const inRange = d => d >= oneWayM() * 0.45 && d <= oneWayM();
@@ -412,7 +412,7 @@ function renderFilters() {
   const chip = (attr, v, on, label) => `<button class="chip${on ? ' on' : ''}" data-${attr}="${v}">${label}</button>`;
   box.innerHTML = `
     <div><span class="lbl">How far do you want to ride?</span><span class="chips">${DISTANCES.map(k => chip('km', k, f.km === k, `${k} km`)).join('')}</span></div>
-    <div><span class="lbl">Trip</span><span class="chips">${chip('trip', 'round', f.trip === 'round', '🔁 Loop (back a different way)')}${chip('trip', 'one', f.trip === 'one', '➡️ One way')}</span></div>
+    <div><span class="lbl">Trip</span><span class="chips">${chip('trip', 'round', f.trip === 'round', '🔁 Round trip')}${chip('trip', 'one', f.trip === 'one', '➡️ One way')}</span></div>
     <div><span class="lbl">Ride to</span><span class="chips">${Object.keys(TYPES).map(k => chip('type', k, f.types.includes(k), `${TYPES[k].icon} ${TYPES[k].plural} <small>${counts[k] || 0}</small>`)).join('')}</span></div>
     <label class="check"><input type="checkbox" id="avoid"${st.avoidRecent ? ' checked' : ''}> Skip places we rode to in the last ${AVOID_DAYS} days</label>`;
   box.querySelectorAll('[data-km]').forEach(b => b.onclick = () => { f.km = +b.dataset.km; changed(); });
@@ -444,7 +444,7 @@ function show(p, route, landed) {
   const round = st.f.trip === 'round', total = route ? route.total : p.dist * 1.3 * (round ? 2.4 : 1);
   const pathPct = route ? Math.round(route.share.path * 100) : null;
   $('#details').innerHTML = `<div class="facts"><span class="fact">${T.icon} ${T.label}</span>
-      <span class="fact">🚴 ${route ? '' : '~'}${fmtKm(total)} ${round ? 'loop' : 'one way'} · ~${fmtMins(rideMins(total))}</span>
+      <span class="fact">🚴 ${route ? '' : '~'}${fmtKm(total)} ${round ? 'round trip' : 'one way'} · ~${fmtMins(rideMins(total))}</span>
       ${pathPct != null ? `<span class="fact open-open">🛤️ ${pathPct}% on cycling paths & park connectors</span>` : ''}</div>
     ${p.notes ? `<div class="note">${esc(p.notes)}</div>` : ''}`;
   $('.actions').classList.add('picked'); $('#eat').hidden = false; $('#never').hidden = false;
@@ -528,43 +528,39 @@ function offLine(a, b, p) {
   const t = Math.max(0, Math.min(1, (px * bx + py * by) / (bx * bx + by * by || 1)));
   return Math.hypot(px - t * bx, py - t * by);
 }
-// a spot to come back through, so the way back is different and the whole loop is about the distance asked for
+// parks that could make a different way back, about the right distance round
 function viaOptions(p, backWanted) {
   const o = st.where, gap = metres(o.lat, o.lon, p.lat, p.lon);
   const opts = st.all.filter(w => w !== p && w.type !== 'hawker' && !st.hidden.has(w.name)
       && w.dist > 400 && metres(p.lat, p.lon, w.lat, w.lon) > 400 && offLine(o, p, w) > Math.max(400, gap * 0.25))
     .map(w => ({ w, err: Math.abs(1.3 * (metres(p.lat, p.lon, w.lat, w.lon) + w.dist) - backWanted) / backWanted }))
-    .filter(x => x.err < 0.3).sort((a, b) => a.err - b.err).slice(0, 4);
+    .filter(x => x.err < 0.35).sort((a, b) => a.err - b.err).slice(0, 4);
   for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
-  // no named place fits: make up a point off to one side, far enough out to make up the distance
-  const half = gap / 2, h = Math.sqrt(Math.max(0, (backWanted / 1.3 / 2) ** 2 - half * half));
-  if (h > 200) {
-    const side = Math.random() < 0.5 ? 1 : -1, k = Math.cos(o.lat * Math.PI / 180);
-    const dx = (p.lon - o.lon) * k, dy = p.lat - o.lat, len = Math.hypot(dx, dy) || 1;
-    const mLat = (o.lat + p.lat) / 2 + side * (dx / len) * h / 110540, mLon = (o.lon + p.lon) / 2 - side * (dy / len) * h / (111320 * k);
-    opts.push({ w: { name: null, lat: mLat, lon: mLon } });
-  }
   return opts.map(x => x.w);
 }
+const shareOf = d => { const s = d.path + d.quiet + d.road || 1; return { path: d.path / s, road: d.road / s }; };
 async function planRide(p) {
   const o = st.where, out = await getLeg([[o.lat, o.lon], [p.lat, p.lon]]);
   const ride = { out, back: null, via: null, total: out.length };
   if (st.f.trip !== 'round') return finishRide(ride);
-  const want = st.f.km * 1000, backWanted = Math.max(want - out.length, out.length * 1.1);
-  let best = null;
-  $('#q').textContent = 'Finding a different way back…';
-  const ways = viaOptions(p, backWanted).slice(0, 3);   // try them all at once, keep the one closest to the distance
+  // by default, ride back the same way
+  ride.back = { length: out.length, pieces: out.pieces.map(pc => ({ cls: pc.cls, pts: pc.pts.slice().reverse() })).reverse(), dist: out.dist, same: true };
+  ride.total = out.length * 2;
+  // a different way back is suggested only if it rides at least as well (as much on cycling paths, no more main roads)
+  // and brings the loop at least as close to the distance asked for
+  const want = st.f.km * 1000, sameErr = Math.abs(ride.total - want) / want, os = shareOf(out.dist);
+  if (ride.total > want * 1.3) return finishRide(ride);   // already too long: a different way back would only add more
+  $('#q').textContent = 'Looking for a different way back…';
+  const ways = viaOptions(p, Math.max(want - out.length, out.length)).slice(0, 2);
   const backs = await Promise.all(ways.map(w => getLeg([[p.lat, p.lon], [w.lat, w.lon], [o.lat, o.lon]]).catch(() => null)));
+  let best = null;
   backs.forEach((back, i) => {
     if (!back) return;
-    const total = out.length + back.length, err = Math.abs(total - want) / want;
+    const bs = shareOf(back.dist), total = out.length + back.length, err = Math.abs(total - want) / want;
+    if (bs.path < os.path - 0.05 || bs.road > os.road + 0.05 || err > sameErr + 0.05 || err > 0.3) return;
     if (!best || err < best.err) best = { back, w: ways[i], total, err };
   });
   if (best) Object.assign(ride, { back: best.back, via: best.w, total: best.total });
-  else {   // no other way found: back the same way
-    ride.back = { length: out.length, pieces: out.pieces.map(pc => ({ cls: pc.cls, pts: pc.pts.slice().reverse() })).reverse(), dist: out.dist, same: true };
-    ride.total = out.length * 2;
-  }
   return finishRide(ride);
 }
 function finishRide(r) {
@@ -603,7 +599,7 @@ function spin(tries = 0, tried = new Set(), best = null) {
     if (route && (!best || off < best.off)) best = { p: winner, r: route, off };
     if ((!route || off > 0.3) && tries + 1 < MAX_TRIES) {   // no route, or much nearer or further by bike than you asked: roll again
       tried.add(winner); reel.classList.add('closed');
-      $('#q').textContent = !route ? "Couldn't plan a route there: rolling again…" : `${fmtKm(route.total)}${loop ? ' loop' : ''} by bike, ${route.total > want ? 'too long' : 'too short'}: rolling again…`;
+      $('#q').textContent = !route ? "Couldn't plan a route there: rolling again…" : `${fmtKm(route.total)}${loop ? ' there & back' : ''} by bike, ${route.total > want ? 'too long' : 'too short'}: rolling again…`;
       setTimeout(() => { reel.classList.remove('closed'); spin(tries + 1, tried, best); }, 1100);
       return;
     }
@@ -685,15 +681,14 @@ async function showMap(p, route) {
     .bindTooltip(esc(p.name), { direction: 'top', offset: [0, -16], permanent: true });
   let bounds = L.latLngBounds([[o.lat, o.lon], [p.lat, p.lon]]);
   if (route) {
-    // the way there is a solid line; the way back (a different way) is dashed and drawn underneath
-    const draw = (leg, back) => leg.pieces.forEach(pc => {
+    // the way there and the way back look the same: colours show how each stretch rides
+    const draw = leg => leg.pieces.forEach(pc => {
       if (pc.pts.length < 2) return;
-      L.polyline(pc.pts, back ? { color: COLOURS[pc.cls], weight: 5, opacity: .75, dashArray: '2 10', lineCap: 'round' }
-                              : { color: COLOURS[pc.cls], weight: 6, opacity: .95, lineCap: 'round', lineJoin: 'round' }).addTo(layers);
+      L.polyline(pc.pts, { color: COLOURS[pc.cls], weight: 6, opacity: .9, lineCap: 'round', lineJoin: 'round' }).addTo(layers);
       pc.pts.forEach(pt => bounds.extend(pt));
     });
-    if (route.back && !route.back.same) draw(route.back, true);
-    draw(route.out, false);
+    if (route.back && !route.back.same) draw(route.back);
+    draw(route.out);
     if (route.via && route.via.name) L.marker([route.via.lat, route.via.lon], { icon: pin('📍', 'via'), title: route.via.name }).addTo(layers)
       .bindTooltip('Back via ' + esc(route.via.name), { direction: 'top', offset: [0, -16] });
   } else L.polyline([[o.lat, o.lon], [p.lat, p.lon]], { color: '#a3978b', weight: 3, dashArray: '6 8' }).addTo(layers);
@@ -707,13 +702,13 @@ function renderRoute(p, route) {
     ? `https://www.google.com/maps/dir/?api=1&origin=${o.lat},${o.lon}&destination=${o.lat},${o.lon}&waypoints=${encodeURIComponent([`${p.lat},${p.lon}`, via ? `${via.lat.toFixed(6)},${via.lon.toFixed(6)}` : ''].filter(Boolean).join('|'))}&travelmode=bicycling`
     : `https://www.google.com/maps/dir/?api=1&origin=${o.lat},${o.lon}&destination=${p.lat},${p.lon}&travelmode=bicycling`;
   const pts = [ll(o.lon, o.lat), ll(p.lon, p.lat)].concat(round ? [via ? ll(via.lon, via.lat) : null, ll(o.lon, o.lat)].filter(Boolean) : []).join('|');
-  const gpx = `https://brouter.de/brouter?lonlats=${pts}&profile=safety&alternativeidx=0&format=gpx&trackname=${encodeURIComponent((round ? 'Loop to ' : 'Ride to ') + p.name)}`;
+  const gpx = `https://brouter.de/brouter?lonlats=${pts}&profile=safety&alternativeidx=0&format=gpx&trackname=${encodeURIComponent('Ride to ' + p.name)}`;
   let body;
   if (route) {
     const s = route.share, pc = x => Math.round(x * 100), total = route.total;
     const legs = round
-      ? `<div class="along"><b>There:</b> ${fmtKm(route.out.length)} (solid line) · <b>Back:</b> ${fmtKm(route.back.length)} ${route.back.same ? 'the same way' : via && via.name ? `via <b>${esc(via.name)}</b>, a different way (dotted line)` : 'a different way (dotted line)'}</div>` : '';
-    body = `<div class="rsum"><b>${fmtKm(total)}</b> ${round ? 'loop' : 'one way'} · ~${fmtMins(rideMins(total))} at an easy pace</div>
+      ? `<div class="along"><b>There:</b> ${fmtKm(route.out.length)} · <b>Back:</b> ${fmtKm(route.back.length)} ${route.back.same ? 'the same way (no other way back rides as well)' : `via <b>${esc(via.name)}</b>, a different way that rides as well`}</div>` : '';
+    body = `<div class="rsum"><b>${fmtKm(total)}</b> ${round ? 'round trip' : 'one way'} · ~${fmtMins(rideMins(total))} at an easy pace</div>
       ${legs}
       <div class="seg" title="How the route rides"><span class="c-path" style="width:${pc(s.path)}%"></span><span class="c-quiet" style="width:${pc(s.quiet)}%"></span><span class="c-road" style="width:${pc(s.road)}%"></span></div>
       <div class="legend"><span><i class="c-path"></i>Cycling paths & park connectors ${pc(s.path)}%</span><span><i class="c-quiet"></i>Quiet roads ${pc(s.quiet)}%</span><span><i class="c-road"></i>Main roads ${pc(s.road)}%</span></div>
@@ -799,7 +794,7 @@ function onPosition(pos) {
   const left = Math.max(0, total - trk.cum[trk.idx]);
   const gps = acc > 60 ? ` <span class="muted">(GPS ±${acc} m)</span>` : '';
   if (atEnd) trackStatus(`🏁 <b>Ride complete!</b> ${fmtKm(total)} done. Well ridden!`);
-  else if (reached) trackStatus(`🎉 You've reached <b>${esc(p.name)}</b>!${loop ? ` ${fmtKm(left)} to ride home, a different way.` : ''}`);
+  else if (reached) trackStatus(`🎉 You've reached <b>${esc(p.name)}</b>!${loop ? ` ${fmtKm(left)} to ride home.` : ''}`);
   else if (m.d <= limit) trackStatus(`✅ <b>On the route</b> · ${fmtKm(left)} to go · ~${fmtMins(rideMins(left))}${gps}`);
   else trackStatus(`⚠️ <b>About ${fmtKm(m.d)} off the route.</b> Head back to the coloured line${m.d > 400 ? ', or pick again from here' : ''}.${gps}`);
 }
