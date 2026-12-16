@@ -134,10 +134,10 @@
   @media (prefers-reduced-motion: reduce) { #reel.landed { animation:none; } * { transition:none !important; } }
 
   /* map + directions */
-  .mapbox { display:grid; grid-template-columns:1.5fr 1fr; overflow:hidden; }
+  .mapbox { display:grid; grid-template-columns:minmax(0, 1fr); overflow:hidden; }   /* map on top, full width: easier to follow while riding */
   .mapbox[hidden] { display:none; }
-  #map { height:420px; background:var(--soft); z-index:0; }
-  .route { padding:20px; max-height:420px; overflow:auto; font-size:14px; border-left:1px solid var(--line); }
+  #map { height:460px; background:var(--soft); z-index:0; }
+  .route { padding:20px; font-size:14px; border-top:1px solid var(--line); }
   .rhead { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }
   .rhead button { border-radius:999px; padding:6px 12px; font-size:13px; }
   .rsum { margin:12px 0; } .rsum b { font-size:26px; font-weight:800; letter-spacing:-.03em; }
@@ -146,6 +146,7 @@
   .gm:hover { background:var(--ink-hover); }
   .pin span { display:grid; place-items:center; width:36px; height:36px; border-radius:50%; background:var(--pin-bg); border:2.5px solid var(--accent); box-shadow:0 4px 10px rgba(0,0,0,.25); font-size:18px; }
   .pin.me span { border-color:var(--drive); }
+  .pin.via span { width:28px; height:28px; font-size:14px; border-color:var(--muted); }
   /* cycling extras */
   .seg { display:flex; height:10px; border-radius:999px; overflow:hidden; background:var(--soft); margin:10px 0 8px; }
   .seg span { display:block; height:100%; }
@@ -156,6 +157,11 @@
   .along b { color:var(--text); font-weight:600; }
   .rbtns { display:flex; flex-wrap:wrap; gap:8px; }
   .gm.alt { background:var(--soft); color:var(--text); } .gm.alt:hover { background:var(--soft2); }
+  button.gm { border:none; font:inherit; font-weight:600; } .gm[hidden] { display:none; }
+  .rbtns.track { margin:14px 0 8px; }
+  .trackBtn { background:var(--grad) !important; color:#fff !important; } .trackBtn.on { background:var(--ink) !important; color:var(--ink-fg) !important; }
+  .trackStatus { font-size:14px; margin:0 0 14px; line-height:1.5; } .trackStatus:empty { display:none; }
+  .pin.via span { width:28px; height:28px; font-size:14px; }
 
   /* ---------- dark mode: follows the device, unless the 🌙/☀️ button chose ---------- */
   :root[data-theme=dark] {
@@ -189,7 +195,7 @@
   /* tablets and phones: one column, in the order you use it */
   @media (max-width:900px) {
     .layout { grid-template-columns:minmax(0, 1fr); grid-template-areas:"loc" "main" "filters" "history"; grid-template-rows:none; }
-    .mapbox { grid-template-columns:1fr; } #map { height:300px; } .route { max-height:none; border-left:none; border-top:1px solid var(--line); }
+    #map { height:380px; }
   }
   @media (max-width:600px) {
     body { font-size:16px; }
@@ -206,7 +212,7 @@
     .chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin:0 -16px; padding:0 16px 2px; }
     .chips::-webkit-scrollbar { display:none; }
     .chip { flex:none; padding:9px 14px; font-size:14px; }
-    #map { height:280px; } .route { padding:16px; }
+    #map { height:360px; } .route { padding:16px; }
     .gm { display:flex; }
     .credits { font-size:11px; }
   }
@@ -308,7 +314,8 @@ function metres(aLat, aLon, bLat, bLon) {
 const fmtKm = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
 const rideMins = m => Math.max(1, Math.round(m / 1000 / SPEED_KMH * 60));
 const fmtMins = n => n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ' ' + (n % 60) + ' min' : ''}`;
-const oneWayM = () => st.f.km * 1000 / (st.f.trip === 'round' ? 2 : 1);   // how far the place should be, by bike
+// how far the place should be, by bike: a loop goes out about 40% of the way, and comes back a different, longer way
+const oneWayM = () => st.f.km * 1000 * (st.f.trip === 'round' ? 0.4 : 1);
 // paths wind, so a place should be closer in a straight line than the ride: about 45-100% of it.
 // The route is then checked, and a place much nearer or further by bike is swapped for another.
 const inRange = d => d >= oneWayM() * 0.45 && d <= oneWayM();
@@ -405,7 +412,7 @@ function renderFilters() {
   const chip = (attr, v, on, label) => `<button class="chip${on ? ' on' : ''}" data-${attr}="${v}">${label}</button>`;
   box.innerHTML = `
     <div><span class="lbl">How far do you want to ride?</span><span class="chips">${DISTANCES.map(k => chip('km', k, f.km === k, `${k} km`)).join('')}</span></div>
-    <div><span class="lbl">Trip</span><span class="chips">${chip('trip', 'round', f.trip === 'round', '🔁 Round trip (there & back)')}${chip('trip', 'one', f.trip === 'one', '➡️ One way')}</span></div>
+    <div><span class="lbl">Trip</span><span class="chips">${chip('trip', 'round', f.trip === 'round', '🔁 Loop (back a different way)')}${chip('trip', 'one', f.trip === 'one', '➡️ One way')}</span></div>
     <div><span class="lbl">Ride to</span><span class="chips">${Object.keys(TYPES).map(k => chip('type', k, f.types.includes(k), `${TYPES[k].icon} ${TYPES[k].plural} <small>${counts[k] || 0}</small>`)).join('')}</span></div>
     <label class="check"><input type="checkbox" id="avoid"${st.avoidRecent ? ' checked' : ''}> Skip places we rode to in the last ${AVOID_DAYS} days</label>`;
   box.querySelectorAll('[data-km]').forEach(b => b.onclick = () => { f.km = +b.dataset.km; changed(); });
@@ -434,10 +441,10 @@ function show(p, route, landed) {
   reel.textContent = p.name; reel.classList.remove('spinning', 'landed', 'closed');
   if (landed) { void reel.offsetWidth; reel.classList.add('landed'); }
   $('#q').textContent = 'Cycle go here lah:';
-  const round = st.f.trip === 'round', len = route ? route.length : p.dist * 1.3, total = len * (round ? 2 : 1);
+  const round = st.f.trip === 'round', total = route ? route.total : p.dist * 1.3 * (round ? 2.4 : 1);
   const pathPct = route ? Math.round(route.share.path * 100) : null;
   $('#details').innerHTML = `<div class="facts"><span class="fact">${T.icon} ${T.label}</span>
-      <span class="fact">🚴 ${route ? '' : '~'}${fmtKm(total)} ${round ? 'there & back' : 'one way'} · ~${fmtMins(rideMins(total))}</span>
+      <span class="fact">🚴 ${route ? '' : '~'}${fmtKm(total)} ${round ? 'loop' : 'one way'} · ~${fmtMins(rideMins(total))}</span>
       ${pathPct != null ? `<span class="fact open-open">🛤️ ${pathPct}% on cycling paths & park connectors</span>` : ''}</div>
     ${p.notes ? `<div class="note">${esc(p.notes)}</div>` : ''}`;
   $('.actions').classList.add('picked'); $('#eat').hidden = false; $('#never').hidden = false;
@@ -470,18 +477,26 @@ function classify(tags) {   // how bike-friendly a stretch of the route is
   if (/^(residential|service|living_street|unclassified|track)$/.test(hw)) return 'quiet';
   return 'road';
 }
-async function getRoute(p) {
-  const o = st.where, key = `${o.lat.toFixed(5)},${o.lon.toFixed(5)}>${p.lat},${p.lon}`;
+async function getLeg(points) {   // a cycling route through [[lat, lon], ...]
+  const key = points.map(([a, b]) => `${a.toFixed(5)},${b.toFixed(5)}`).join('>');
   if (routeCache.has(key)) return routeCache.get(key);
-  const url = `https://brouter.de/brouter?lonlats=${o.lon.toFixed(6)},${o.lat.toFixed(6)}|${p.lon},${p.lat}&profile=safety&alternativeidx=0&format=geojson`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`route server answered ${res.status}`);
-  const f = (await res.json()).features[0], props = f.properties, coords = f.geometry.coordinates;
+  const url = `https://brouter.de/brouter?lonlats=${points.map(([a, b]) => `${b.toFixed(6)},${a.toFixed(6)}`).join('|')}&profile=safety&alternativeidx=0&format=geojson`;
+  let data;
+  for (let attempt = 0; ; attempt++) {   // the free route server sometimes hiccups: try once more after a pause
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw Object.assign(new Error(`route server answered ${res.status}`), { status: res.status });
+      data = await res.json(); break;
+    } catch (e) {   // 4xx: no route between these points, so trying again won't help
+      if (attempt >= 1 || (e.status >= 400 && e.status < 500)) throw e;
+      await new Promise(r => setTimeout(r, 1500));
+    }
+  }
+  const f = data.features[0], props = f.properties, coords = f.geometry.coordinates;
   // messages: one row per stretch, ending at (lon, lat) in millionths of a degree, with its length and OSM tags
-  const rows = (props.messages || []).slice(1).map(m => ({ lon: +m[0] / 1e6, lat: +m[1] / 1e6, d: +m[3], cls: classify(m[9] || ''), name: (m[9].match(/(?:^| )name=([^ ]+(?: [^ =]+)*?)(?= \w+=|$)/) || [])[1] }));
-  const dist = { path: 0, quiet: 0, road: 0 }, names = new Map();
-  rows.forEach(r => { dist[r.cls] += r.d; if (r.name && r.cls === 'path') names.set(r.name, (names.get(r.name) || 0) + r.d); });
-  const length = +props['track-length'], sum = dist.path + dist.quiet + dist.road || 1;
+  const rows = (props.messages || []).slice(1).map(m => ({ lon: +m[0] / 1e6, lat: +m[1] / 1e6, d: +m[3], cls: classify(m[9] || '') }));
+  const dist = { path: 0, quiet: 0, road: 0 };
+  rows.forEach(r => { dist[r.cls] += r.d; });
   // split the line into coloured pieces, switching at the end of each stretch
   const pieces = []; let i = 0, cur = { cls: rows[0] ? rows[0].cls : 'road', pts: [] };
   for (const [lon, lat] of coords) {
@@ -493,9 +508,61 @@ async function getRoute(p) {
     }
   }
   pieces.push(cur);
-  const r = { length, pieces, share: { path: dist.path / sum, quiet: dist.quiet / sum, road: dist.road / sum },
-    along: [...names.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([n]) => n.replace(/_/g, ' ')) };
-  routeCache.set(key, r);
+  const leg = { length: +props['track-length'], pieces, dist };
+  routeCache.set(key, leg);
+  return leg;
+}
+// how far a point is from the straight line between a and b (metres, roughly)
+function offLine(a, b, p) {
+  const k = Math.cos(a.lat * Math.PI / 180) * 111320, m = 110540;
+  const ax = a.lon * k, ay = a.lat * m, bx = b.lon * k - ax, by = b.lat * m - ay, px = p.lon * k - ax, py = p.lat * m - ay;
+  const t = Math.max(0, Math.min(1, (px * bx + py * by) / (bx * bx + by * by || 1)));
+  return Math.hypot(px - t * bx, py - t * by);
+}
+// a spot to come back through, so the way back is different and the whole loop is about the distance asked for
+function viaOptions(p, backWanted) {
+  const o = st.where, gap = metres(o.lat, o.lon, p.lat, p.lon);
+  const opts = st.all.filter(w => w !== p && w.type !== 'hawker' && !st.hidden.has(w.name)
+      && w.dist > 400 && metres(p.lat, p.lon, w.lat, w.lon) > 400 && offLine(o, p, w) > Math.max(400, gap * 0.25))
+    .map(w => ({ w, err: Math.abs(1.3 * (metres(p.lat, p.lon, w.lat, w.lon) + w.dist) - backWanted) / backWanted }))
+    .filter(x => x.err < 0.3).sort((a, b) => a.err - b.err).slice(0, 4);
+  for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
+  // no named place fits: make up a point off to one side, far enough out to make up the distance
+  const half = gap / 2, h = Math.sqrt(Math.max(0, (backWanted / 1.3 / 2) ** 2 - half * half));
+  if (h > 200) {
+    const side = Math.random() < 0.5 ? 1 : -1, k = Math.cos(o.lat * Math.PI / 180);
+    const dx = (p.lon - o.lon) * k, dy = p.lat - o.lat, len = Math.hypot(dx, dy) || 1;
+    const mLat = (o.lat + p.lat) / 2 + side * (dx / len) * h / 110540, mLon = (o.lon + p.lon) / 2 - side * (dy / len) * h / (111320 * k);
+    opts.push({ w: { name: null, lat: mLat, lon: mLon } });
+  }
+  return opts.map(x => x.w);
+}
+async function planRide(p) {
+  const o = st.where, out = await getLeg([[o.lat, o.lon], [p.lat, p.lon]]);
+  const ride = { out, back: null, via: null, total: out.length };
+  if (st.f.trip !== 'round') return finishRide(ride);
+  const want = st.f.km * 1000, backWanted = Math.max(want - out.length, out.length * 1.1);
+  let best = null;
+  $('#q').textContent = 'Finding a different way back…';
+  const ways = viaOptions(p, backWanted).slice(0, 3);   // try them all at once, keep the one closest to the distance
+  const backs = await Promise.all(ways.map(w => getLeg([[p.lat, p.lon], [w.lat, w.lon], [o.lat, o.lon]]).catch(() => null)));
+  backs.forEach((back, i) => {
+    if (!back) return;
+    const total = out.length + back.length, err = Math.abs(total - want) / want;
+    if (!best || err < best.err) best = { back, w: ways[i], total, err };
+  });
+  if (best) Object.assign(ride, { back: best.back, via: best.w, total: best.total });
+  else {   // no other way found: back the same way
+    ride.back = { length: out.length, pieces: out.pieces.map(pc => ({ cls: pc.cls, pts: pc.pts.slice().reverse() })).reverse(), dist: out.dist, same: true };
+    ride.total = out.length * 2;
+  }
+  return finishRide(ride);
+}
+function finishRide(r) {
+  const d = { path: 0, quiet: 0, road: 0 };
+  [r.out, r.back].filter(Boolean).forEach(l => { for (const k in d) d[k] += l.dist[k]; });
+  const sum = d.path + d.quiet + d.road || 1;
+  r.share = { path: d.path / sum, quiet: d.quiet / sum, road: d.road / sum };
   return r;
 }
 
@@ -517,17 +584,17 @@ function spin(tries = 0, tried = new Set(), best = null) {
     $('#q').textContent = 'Hmm…'; $('#details').innerHTML = '<div class="note">Try another distance or type, or unhide places.</div>';
     $('#eat').hidden = $('#never').hidden = true; $('.actions').classList.remove('picked'); hideMap(); renderList(); return;
   }
-  const winner = weightedPick(list), want = oneWayM();
+  const winner = weightedPick(list), want = st.f.km * 1000, loop = st.f.trip === 'round';
   const land = async () => {
     const reel = $('#reel'); reel.textContent = winner.name; reel.classList.remove('spinning');
     $('#q').textContent = 'Checking the cycling route…';
     let route = null;
-    try { route = await getRoute(winner); } catch (e) { /* no route: show it anyway, with a straight line */ }
-    const off = route ? Math.abs(route.length - want) / want : 0;
+    try { route = await planRide(winner); } catch (e) { /* no route: show it anyway, with a straight line */ }
+    const off = route ? Math.abs(route.total - want) / want : 0;
     if (route && (!best || off < best.off)) best = { p: winner, r: route, off };
     if (route && off > 0.3 && tries + 1 < MAX_TRIES) {   // by bike it's much nearer or further than you asked: roll again
       tried.add(winner); reel.classList.add('closed');
-      $('#q').textContent = `${fmtKm(route.length)} by bike, ${route.length > want ? 'too far' : 'too near'}: rolling again…`;
+      $('#q').textContent = `${fmtKm(route.total)}${loop ? ' loop' : ''} by bike, ${route.total > want ? 'too long' : 'too short'}: rolling again…`;
       setTimeout(() => { reel.classList.remove('closed'); spin(tries + 1, tried, best); }, 1100);
       return;
     }
@@ -587,7 +654,7 @@ function loadLeaflet() {
   });
   return leaflet;
 }
-function hideMap() { $('#mapBox').hidden = true; }
+function hideMap() { $('#mapBox').hidden = true; stopTracking(); }
 const pin = (emoji, cls) => L.divIcon({ className: 'pin ' + cls, html: `<span>${emoji}</span>`, iconSize: [34, 34], iconAnchor: [17, 17] });
 const COLOURS = { path: '#13a150', quiet: '#e0a31c', road: '#e5432d' };
 async function showMap(p, route) {
@@ -602,37 +669,139 @@ async function showMap(p, route) {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · route by <a href="https://brouter.de/">BRouter</a>' }).addTo(map);
     layers = L.layerGroup().addTo(map);
   }
-  map.invalidateSize(); layers.clearLayers();
+  stopTracking(); map.invalidateSize(); layers.clearLayers();
   const o = st.where;
   L.marker([o.lat, o.lon], { icon: pin('🚲', 'me'), title: 'Start' }).addTo(layers);
   L.marker([p.lat, p.lon], { icon: pin(TYPES[p.type].icon, 'dest'), title: p.name }).addTo(layers)
     .bindTooltip(esc(p.name), { direction: 'top', offset: [0, -16], permanent: true });
   let bounds = L.latLngBounds([[o.lat, o.lon], [p.lat, p.lon]]);
   if (route) {
-    route.pieces.forEach(pc => { if (pc.pts.length > 1) L.polyline(pc.pts, { color: COLOURS[pc.cls], weight: 6, opacity: .9, lineCap: 'round', lineJoin: 'round' }).addTo(layers); });
-    route.pieces.forEach(pc => pc.pts.forEach(pt => bounds.extend(pt)));
+    // the way there is a solid line; the way back (a different way) is dashed and drawn underneath
+    const draw = (leg, back) => leg.pieces.forEach(pc => {
+      if (pc.pts.length < 2) return;
+      L.polyline(pc.pts, back ? { color: COLOURS[pc.cls], weight: 5, opacity: .75, dashArray: '2 10', lineCap: 'round' }
+                              : { color: COLOURS[pc.cls], weight: 6, opacity: .95, lineCap: 'round', lineJoin: 'round' }).addTo(layers);
+      pc.pts.forEach(pt => bounds.extend(pt));
+    });
+    if (route.back && !route.back.same) draw(route.back, true);
+    draw(route.out, false);
+    if (route.via && route.via.name) L.marker([route.via.lat, route.via.lon], { icon: pin('📍', 'via'), title: route.via.name }).addTo(layers)
+      .bindTooltip('Back via ' + esc(route.via.name), { direction: 'top', offset: [0, -16] });
   } else L.polyline([[o.lat, o.lon], [p.lat, p.lon]], { color: '#a3978b', weight: 3, dashArray: '6 8' }).addTo(layers);
   map.fitBounds(bounds, { padding: [36, 36], maxZoom: 16 });
   renderRoute(p, route);
 }
 function renderRoute(p, route) {
-  const o = st.where, round = st.f.trip === 'round';
-  const gm = `https://www.google.com/maps/dir/?api=1&origin=${o.lat},${o.lon}&destination=${p.lat},${p.lon}&travelmode=bicycling`;
-  const pts = `${o.lon.toFixed(6)},${o.lat.toFixed(6)}|${p.lon},${p.lat}${round ? `|${o.lon.toFixed(6)},${o.lat.toFixed(6)}` : ''}`;
-  const gpx = `https://brouter.de/brouter?lonlats=${pts}&profile=safety&alternativeidx=0&format=gpx&trackname=${encodeURIComponent('Ride to ' + p.name)}`;
+  const o = st.where, round = st.f.trip === 'round', via = route && route.via;
+  const ll = (a, b) => `${a.toFixed(6)},${b.toFixed(6)}`;
+  const gm = round
+    ? `https://www.google.com/maps/dir/?api=1&origin=${o.lat},${o.lon}&destination=${o.lat},${o.lon}&waypoints=${encodeURIComponent([`${p.lat},${p.lon}`, via ? `${via.lat.toFixed(6)},${via.lon.toFixed(6)}` : ''].filter(Boolean).join('|'))}&travelmode=bicycling`
+    : `https://www.google.com/maps/dir/?api=1&origin=${o.lat},${o.lon}&destination=${p.lat},${p.lon}&travelmode=bicycling`;
+  const pts = [ll(o.lon, o.lat), ll(p.lon, p.lat)].concat(round ? [via ? ll(via.lon, via.lat) : null, ll(o.lon, o.lat)].filter(Boolean) : []).join('|');
+  const gpx = `https://brouter.de/brouter?lonlats=${pts}&profile=safety&alternativeidx=0&format=gpx&trackname=${encodeURIComponent((round ? 'Loop to ' : 'Ride to ') + p.name)}`;
   let body;
   if (route) {
-    const s = route.share, pc = x => Math.round(x * 100), total = route.length * (round ? 2 : 1);
-    body = `<div class="rsum"><b>${fmtKm(total)}</b> ${round ? 'there & back' : 'one way'} · ~${fmtMins(rideMins(total))} at an easy pace</div>
+    const s = route.share, pc = x => Math.round(x * 100), total = route.total;
+    const legs = round
+      ? `<div class="along"><b>There:</b> ${fmtKm(route.out.length)} (solid line) · <b>Back:</b> ${fmtKm(route.back.length)} ${route.back.same ? 'the same way' : via && via.name ? `via <b>${esc(via.name)}</b>, a different way (dotted line)` : 'a different way (dotted line)'}</div>` : '';
+    body = `<div class="rsum"><b>${fmtKm(total)}</b> ${round ? 'loop' : 'one way'} · ~${fmtMins(rideMins(total))} at an easy pace</div>
+      ${legs}
       <div class="seg" title="How the route rides"><span class="c-path" style="width:${pc(s.path)}%"></span><span class="c-quiet" style="width:${pc(s.quiet)}%"></span><span class="c-road" style="width:${pc(s.road)}%"></span></div>
       <div class="legend"><span><i class="c-path"></i>Cycling paths & park connectors ${pc(s.path)}%</span><span><i class="c-quiet"></i>Quiet roads ${pc(s.quiet)}%</span><span><i class="c-road"></i>Main roads ${pc(s.road)}%</span></div>
-      ${route.along.length ? `<div class="along">Along ${route.along.map(n => `<b>${esc(n)}</b>`).join(', ')}</div>` : '<div class="along"></div>'}
-      ${round ? '<div class="along">Ride back the same way, or follow the GPX file, which plans the return too.</div>' : ''}`;
+      <div class="along"></div>`;
   } else body = '<div class="rsum">Couldn\'t plan a cycling route right now. The dashed line shows which way it is.</div>';
   $('#route').innerHTML = `<div class="rhead"><b>🚴 The ride</b></div>${body}
-    <div class="rbtns"><a class="gm" href="${esc(gm)}" target="_blank" rel="noopener">Google Maps ↗</a><a class="gm alt" href="${esc(gpx)}" target="_blank" rel="noopener" download>Download GPX</a></div>`;
+    ${route ? '<div class="rbtns track"><button type="button" class="gm trackBtn" id="trackBtn">📡 Track my ride</button><button type="button" class="gm alt" id="recentre" hidden>◎ Re-centre</button></div><div class="trackStatus" id="trackStatus"></div>' : ''}
+    <div class="rbtns"><a class="gm alt" href="${esc(gm)}" target="_blank" rel="noopener">Google Maps ↗</a><a class="gm alt" href="${esc(gpx)}" target="_blank" rel="noopener" download>Download GPX</a></div>`;
+  const tb = $('#trackBtn');
+  if (tb) tb.onclick = () => trk.watch != null ? stopTracking() : startTracking(p, route);
+  const rc = $('#recentre');
+  if (rc) rc.onclick = () => { trk.follow = true; rc.hidden = true; if (trk.dot) map.setView(trk.dot.getLatLng(), Math.max(map.getZoom(), 16)); };
+  renderTrackButtons();
 }
 
+
+/* ---------- track my ride: where you are, compared with the route ---------- */
+const OFF_ROUTE_M = 50;   // further than this from the line (or the GPS accuracy, if worse) counts as off the route
+const trk = { watch: null, dot: null, ring: null, trail: null, follow: true, wake: null, pts: [], cum: [], idx: 0, p: null };
+function routeLine(route) {   // the whole ride as one line, with the distance ridden up to each point
+  const pts = [], add = l => l.pieces.forEach(pc => pc.pts.forEach(pt => { const q = pts[pts.length - 1]; if (!q || q[0] !== pt[0] || q[1] !== pt[1]) pts.push(pt); }));
+  add(route.out);
+  const atPlace = pts.length - 1;   // where the way there ends
+  if (route.back) add(route.back);
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + metres(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]));
+  return { pts, cum, atPlace };
+}
+function trackStatus(html) { const el = $('#trackStatus'); if (el) el.innerHTML = html; }
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && document.visibilityState === 'visible') trk.wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (trk.watch != null && document.visibilityState === 'visible') keepAwake(); });
+function startTracking(p, route) {
+  if (!navigator.geolocation) { trackStatus('This browser can\'t share your location.'); return; }
+  stopTracking();
+  Object.assign(trk, routeLine(route), { idx: 0, p, follow: true });
+  trk.trail = L.polyline([], { color: '#2f6aa8', weight: 4, opacity: .7 }).addTo(layers);
+  trackStatus('<span class="spin"></span>Finding you… (allow location access if asked)');
+  trk.watch = navigator.geolocation.watchPosition(onPosition, err => trackStatus(err.code === 1
+      ? 'Location access was blocked. Allow it for this site in your browser settings, then try again.'
+      : 'Can\'t get a GPS fix right now. Keep riding; it will try again.'),
+    { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 });
+  keepAwake();
+  map.on('dragstart', () => { trk.follow = false; const b = $('#recentre'); if (b) b.hidden = false; });
+  renderTrackButtons();
+}
+function stopTracking() {
+  if (trk.watch != null) navigator.geolocation.clearWatch(trk.watch);
+  trk.watch = null;
+  if (trk.wake) { trk.wake.release().catch(() => {}); trk.wake = null; }
+  [trk.dot, trk.ring, trk.trail].forEach(l => { if (l && layers) layers.removeLayer(l); });
+  trk.dot = trk.ring = trk.trail = null;
+  if (map) map.off('dragstart');
+  renderTrackButtons();
+}
+function nearest(lat, lon, from, to) {
+  let best = -1, bd = Infinity;
+  for (let i = Math.max(0, from); i < Math.min(trk.pts.length, to); i++) {
+    const d = metres(lat, lon, trk.pts[i][0], trk.pts[i][1]);
+    if (d < bd) { bd = d; best = i; }
+  }
+  return { i: best, d: bd };
+}
+function onPosition(pos) {
+  const lat = pos.coords.latitude, lon = pos.coords.longitude, acc = Math.round(pos.coords.accuracy || 0);
+  if (!trk.dot) {
+    trk.ring = L.circle([lat, lon], { radius: acc, color: '#2f6aa8', weight: 1, fillOpacity: .12 }).addTo(layers);
+    trk.dot = L.circleMarker([lat, lon], { radius: 8, color: '#fff', weight: 3, fillColor: '#2f6aa8', fillOpacity: 1 }).addTo(layers);
+  } else { trk.dot.setLatLng([lat, lon]); trk.ring.setLatLng([lat, lon]).setRadius(acc); }
+  trk.trail.addLatLng([lat, lon]);
+  if (trk.follow) map.setView([lat, lon], Math.max(map.getZoom(), 16), { animate: true });
+  // where on the route are you? look just ahead of the last match first, so overlapping out-and-back stretches don't confuse it
+  let m = nearest(lat, lon, trk.idx - 20, trk.idx + 400);
+  if (m.d > OFF_ROUTE_M * 2) { const all = nearest(lat, lon, 0, trk.pts.length); if (all.d < m.d) m = all; }
+  const limit = Math.max(OFF_ROUTE_M, Math.min(acc, 150)), total = trk.cum[trk.cum.length - 1] || 0;
+  const p = trk.p, toPlace = metres(lat, lon, p.lat, p.lon), end = trk.pts[trk.pts.length - 1];
+  const loop = trk.pts.length - 1 > trk.atPlace;
+  const reached = toPlace < 80 && trk.idx <= trk.atPlace;
+  if (reached) trk.idx = trk.atPlace;   // at the place: count what's left from here
+  else if (m.d <= limit) trk.idx = Math.max(trk.idx, m.i);
+  // finished: back at the start after the way back (a loop), or at the place (one way)
+  const atEnd = end && metres(lat, lon, end[0], end[1]) < 60 && (loop ? trk.idx > trk.atPlace : trk.idx >= trk.atPlace);
+  const left = Math.max(0, total - trk.cum[trk.idx]);
+  const gps = acc > 60 ? ` <span class="muted">(GPS ±${acc} m)</span>` : '';
+  if (atEnd) trackStatus(`🏁 <b>Ride complete!</b> ${fmtKm(total)} done. Well ridden!`);
+  else if (reached) trackStatus(`🎉 You've reached <b>${esc(p.name)}</b>!${loop ? ` ${fmtKm(left)} to ride home, a different way.` : ''}`);
+  else if (m.d <= limit) trackStatus(`✅ <b>On the route</b> · ${fmtKm(left)} to go · ~${fmtMins(rideMins(left))}${gps}`);
+  else trackStatus(`⚠️ <b>About ${fmtKm(m.d)} off the route.</b> Head back to the coloured line${m.d > 400 ? ', or pick again from here' : ''}.${gps}`);
+}
+function renderTrackButtons() {
+  const b = $('#trackBtn'); if (!b) return;
+  const on = trk.watch != null;
+  b.textContent = on ? '⏹ Stop tracking' : '📡 Track my ride';
+  b.classList.toggle('on', on);
+  const r = $('#recentre'); if (r) r.hidden = !on || trk.follow;
+  if (!on) trackStatus('');
+}
 /* ---------- dark mode ---------- */
 const darkMQ = matchMedia('(prefers-color-scheme: dark)');
 function getTheme() { try { return localStorage.getItem('cyclegohere-theme'); } catch (e) { return null; } }
