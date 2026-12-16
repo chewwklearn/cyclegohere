@@ -131,6 +131,11 @@
   .filterCard:has(.filters:empty) { display:none; }
   .spin { display:inline-block; width:14px; height:14px; border:2px solid var(--soft2); border-top-color:var(--accent); border-radius:50%; animation:sp .8s linear infinite; vertical-align:-2px; margin-right:6px; }
   @keyframes sp { to { transform:rotate(360deg); } }
+  .spin.big { width:44px; height:44px; border-width:4px; margin:0; }
+  .mapwrap { position:relative; }
+  .maploading { position:absolute; inset:0; z-index:500; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; background:color-mix(in srgb, var(--surface) 82%, transparent); backdrop-filter:blur(2px); font-weight:600; font-size:15px; color:var(--text); }
+  .maploading[hidden] { display:none; }
+  .q .spin { border-color:rgba(19,161,80,.25); border-top-color:var(--accent-dark); }
   @media (prefers-reduced-motion: reduce) { #reel.landed { animation:none; } * { transition:none !important; } }
 
   /* map + directions */
@@ -252,7 +257,7 @@
         </div>
         <div class="hint">Press <kbd>Space</kbd> to pick or for another · <kbd>Enter</kbd> to lock it in · <kbd>H</kbd> to never suggest it</div>
       </section>
-      <section class="mapbox card" id="mapBox" hidden><div id="map"></div><div class="route" id="route"></div></section>
+      <section class="mapbox card" id="mapBox" hidden><div class="mapwrap"><div id="map"></div><div class="maploading" id="mapLoading" hidden><span class="spin big"></span><span id="mapLoadingText">Planning the cycling route…</span></div></div><div class="route" id="route"></div></section>
     </div>
 
     <section class="filterCard card">
@@ -550,7 +555,7 @@ async function planRide(p) {
   // and brings the loop at least as close to the distance asked for
   const want = st.f.km * 1000, sameErr = Math.abs(ride.total - want) / want, os = shareOf(out.dist);
   if (ride.total > want * 1.3) return finishRide(ride);   // already too long: a different way back would only add more
-  $('#q').textContent = 'Looking for a different way back…';
+  busyQ('Looking for a different way back…'); mapLoading('Looking for a different way back…');
   const ways = viaOptions(p, Math.max(want - out.length, out.length)).slice(0, 2);
   const backs = await Promise.all(ways.map(w => getLeg([[p.lat, p.lon], [w.lat, w.lon], [o.lat, o.lon]]).catch(() => null)));
   let best = null;
@@ -592,7 +597,7 @@ function spin(tries = 0, tried = new Set(), best = null) {
   const winner = weightedPick(list), want = st.f.km * 1000, loop = st.f.trip === 'round';
   const land = async () => {
     const reel = $('#reel'); reel.textContent = winner.name; reel.classList.remove('spinning');
-    $('#q').textContent = 'Checking the cycling route…';
+    busyQ('Planning the cycling route…'); mapLoading('Planning the cycling route…');
     let route = null;
     try { route = await planRide(winner); } catch (e) { /* no route: show it anyway, with a straight line */ }
     const off = route ? Math.abs(route.total - want) / want : 0;
@@ -645,7 +650,14 @@ function lockIn() {
 function pickOrNext() { if (st.current && !$('#eat').hidden) notToday(); else spin(); }
 
 /* ---------- the map ---------- */
-let leaflet = null, map = null, layers = null;
+let leaflet = null, map = null, layers = null, tiles = null;
+// a loading circle over the map while the route is planned and the map draws
+function mapLoading(text) {
+  $('#mapBox').hidden = false;
+  if (text == null) { $('#mapLoading').hidden = true; return; }
+  $('#mapLoadingText').textContent = text; $('#mapLoading').hidden = false;
+}
+const busyQ = text => { $('#q').innerHTML = `<span class="spin"></span>${esc(text)}`; };
 function loadLeaflet() {
   if (leaflet) return leaflet;
   leaflet = new Promise((ok, fail) => {
@@ -665,12 +677,12 @@ const COLOURS = { path: '#13a150', quiet: '#e0a31c', road: '#e5432d' };
 async function showMap(p, route) {
   if (!st.where) return;
   $('#mapBox').hidden = false;
-  $('#route').innerHTML = '<span class="spin"></span>Loading the map…';
-  try { await loadLeaflet(); } catch (e) { $('#route').innerHTML = `Couldn't load the map (${esc(e.message)}).`; return; }
+  $('#route').innerHTML = '<span class="spin"></span>Loading the map…'; mapLoading('Drawing the map…');
+  try { await loadLeaflet(); } catch (e) { mapLoading(null); $('#route').innerHTML = `Couldn't load the map (${esc(e.message)}).`; return; }
   if (st.current !== p) return;
   if (!map) {
     map = L.map('map', { scrollWheelZoom: false });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
+    tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · route by <a href="https://brouter.de/">BRouter</a>' }).addTo(map);
     layers = L.layerGroup().addTo(map);
   }
@@ -693,6 +705,13 @@ async function showMap(p, route) {
       .bindTooltip('Back via ' + esc(route.via.name), { direction: 'top', offset: [0, -16] });
   } else L.polyline([[o.lat, o.lon], [p.lat, p.lon]], { color: '#a3978b', weight: 3, dashArray: '6 8' }).addTo(layers);
   map.fitBounds(bounds, { padding: [36, 36], maxZoom: 16 });
+  // keep the loading circle until the map pictures are in (or 8 s, if the map server is slow)
+  setTimeout(() => {
+    if (st.current !== p) return;
+    if (!tiles.isLoading()) { mapLoading(null); return; }
+    const done = () => { if (st.current === p) mapLoading(null); };
+    tiles.once('load', done); setTimeout(done, 8000);
+  }, 50);
   renderRoute(p, route);
 }
 function renderRoute(p, route) {
