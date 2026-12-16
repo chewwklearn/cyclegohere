@@ -490,7 +490,7 @@ async function routeFetch(url) {
       if (res && res.ok) return await res.json();
       if (res) body = await res.text();
       const busy = !res || res.status >= 500 || /watchdog|busy|timeout|too many/i.test(body);
-      if (!busy || attempt >= 3) throw new Error(`route server answered ${res ? res.status : 'nothing'}`);
+      if (!busy || attempt >= 3) throw Object.assign(new Error(`route server answered ${res ? res.status : 'nothing'}`), { busy });
       await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
     }
   } finally { routeBusy--; const next = routeQueue.shift(); if (next) next(); }
@@ -498,8 +498,9 @@ async function routeFetch(url) {
 async function getLeg(points) {   // a cycling route through [[lat, lon], ...]
   const key = points.map(([a, b]) => `${a.toFixed(5)},${b.toFixed(5)}`).join('>');
   if (routeCache.has(key)) return routeCache.get(key);
-  const url = `https://brouter.de/brouter?lonlats=${points.map(([a, b]) => `${b.toFixed(6)},${a.toFixed(6)}`).join('|')}&profile=safety&alternativeidx=0&format=geojson`;
-  const data = await routeFetch(url);
+  const ll = points.map(([a, b]) => `${b.toFixed(6)},${a.toFixed(6)}`).join('|'), url = prof => `https://brouter.de/brouter?lonlats=${ll}&profile=${prof}&alternativeidx=0&format=geojson`;
+  // "safety" keeps to cycle paths hardest; if the busy server keeps turning it away, "trekking" (also bike-friendly) is lighter
+  const data = await routeFetch(url('safety')).catch(e => { if (e.busy) return routeFetch(url('trekking')); throw e; });
   const f = data.features[0], props = f.properties, coords = f.geometry.coordinates;
   // messages: one row per stretch, ending at (lon, lat) in millionths of a degree, with its length and OSM tags
   const rows = (props.messages || []).slice(1).map(m => ({ lon: +m[0] / 1e6, lat: +m[1] / 1e6, d: +m[3], cls: classify(m[9] || '') }));
@@ -600,14 +601,14 @@ function spin(tries = 0, tried = new Set(), best = null) {
     try { route = await planRide(winner); } catch (e) { /* no route: show it anyway, with a straight line */ }
     const off = route ? Math.abs(route.total - want) / want : 0;
     if (route && (!best || off < best.off)) best = { p: winner, r: route, off };
-    if (route && off > 0.3 && tries + 1 < MAX_TRIES) {   // by bike it's much nearer or further than you asked: roll again
+    if ((!route || off > 0.3) && tries + 1 < MAX_TRIES) {   // no route, or much nearer or further by bike than you asked: roll again
       tried.add(winner); reel.classList.add('closed');
-      $('#q').textContent = `${fmtKm(route.total)}${loop ? ' loop' : ''} by bike, ${route.total > want ? 'too long' : 'too short'}: rolling again…`;
+      $('#q').textContent = !route ? "Couldn't plan a route there: rolling again…" : `${fmtKm(route.total)}${loop ? ' loop' : ''} by bike, ${route.total > want ? 'too long' : 'too short'}: rolling again…`;
       setTimeout(() => { reel.classList.remove('closed'); spin(tries + 1, tried, best); }, 1100);
       return;
     }
     st.spinning = false; ['#pick', '#eat'].forEach(s => $(s).disabled = false);
-    if (route && off > 0.3 && best) show(best.p, best.r, true); else show(winner, route, true);
+    if ((!route || off > 0.3) && best) show(best.p, best.r, true); else show(winner, route, true);
   };
   st.spinning = true; ['#pick', '#eat'].forEach(s => $(s).disabled = true);
   hideMap();
