@@ -1,0 +1,55 @@
+# Every Monday, downloads a fresh list of places to cycle to from OpenStreetMap
+# (parks, nature reserves and parks, gardens and beaches) and saves data/rides.json if anything changed.
+# If the servers are busy, the old file is kept. Run it by hand from the Actions tab.
+name: Refresh data
+
+on:
+  schedule:
+    - cron: "37 19 * * 0" # Mondays 03:37 Singapore time
+  workflow_dispatch:
+
+permissions:
+  contents: write # to commit the new data
+  actions: write  # to start the Pages deploy afterwards
+
+concurrency:
+  group: refresh-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        # Node and jq come preinstalled on GitHub's Ubuntu runners
+
+      - name: Parks, nature areas and beaches (OpenStreetMap)
+        run: |
+          set -uo pipefail
+          node -e "import('./tools/build-rides.mjs').then(m => require('fs').writeFileSync('rides.q', m.RIDES_QUERY))"
+          for round in 1 2 3; do
+            for server in https://overpass-api.de/api/interpreter https://maps.mail.ru/osm/tools/overpass/api/interpreter https://overpass.private.coffee/api/interpreter; do
+              code=$(curl -s -m 240 -A "cyclegohere-data-refresh (github.com/${{ github.repository }})" \
+                -o osm.json -w '%{http_code}' --data-urlencode "data@rides.q" "$server")
+              if [ "$code" = 200 ] && jq -e '.elements | length > 0' osm.json > /dev/null 2>&1; then echo "OK from $server"; break 2; fi
+              echo "$server answered $code"; rm -f osm.json
+            done
+            sleep $((round * 60))
+          done
+          [ -f osm.json ] || { echo "::warning::OpenStreetMap servers were busy, so the old list is kept"; exit 0; }
+          node tools/build-rides.mjs osm.json rides.new
+          # only replace the file if the places changed (not just the date)
+          if [ "$(jq -S .places rides.new)" != "$(jq -S .places data/rides.json 2>/dev/null)" ]; then mv rides.new data/rides.json; fi
+
+      - name: Save and publish if anything changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add data/
+          if git diff --cached --quiet; then echo "No changes."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh place data"
+          git push
+          # pushes made by this workflow don't start other workflows on their own, so start the deploy
+          gh workflow run pages.yml --ref main

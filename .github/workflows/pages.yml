@@ -1,0 +1,47 @@
+# Publishes the site to GitHub Pages every time main changes.
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # lets you re-run it by hand from the Actions tab
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  # two jobs, so the site upload is fully saved before the deploy looks for it
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the site files
+        run: |
+          test -f index.html || { echo "::error::index.html is missing"; exit 1; }
+          # the destinations file must be valid and not empty
+          p=$(jq '.places | length' data/rides.json) || { echo "::error file=data/rides.json::Not valid JSON"; exit 1; }
+          echo "Places to cycle to: $p"
+          [ "$p" -ge 100 ] || { echo "::error file=data/rides.json::Only $p places"; exit 1; }
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: .
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
